@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="fr">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas — Timeline</title>
+<style>
+  :root { --bg:#f8fafc; --surface:#fff; --soft:#f1f5f9; --border:#e2e8f0; --text:#0f172a; --muted:#64748b; --accent:#4f46e5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--text); background:var(--bg); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 12px; background:var(--surface); border-bottom:1px solid var(--border); }
+  header h1 { font-size:15px; margin:0 8px 0 0; } header nav a { color:var(--accent); text-decoration:none; margin-right:10px; }
+  input, select, button { font:inherit; border:1px solid var(--border); border-radius:8px; padding:5px 8px; background:var(--surface); color:var(--text); }
+  button { cursor:pointer; } button:hover { background:var(--soft); } button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pill { font-size:12px; color:var(--muted); background:var(--soft); border:1px solid var(--border); border-radius:999px; padding:2px 9px; }
+  #bar { display:flex; gap:6px; align-items:center; padding:6px 12px; background:var(--surface); border-bottom:1px solid var(--border); overflow-x:auto; }
+  #bar .years button { font-size:12px; padding:2px 8px; white-space:nowrap; }
+  #legend { font-size:12px; color:var(--muted); white-space:nowrap; margin-left:auto; }
+  main { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; position:relative; min-width:0; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
+  #cv.dragging { cursor:grabbing; }
+  #tip { position:absolute; pointer-events:none; background:#0f172a; color:#fff; font-size:12px; padding:5px 8px; border-radius:6px; max-width:360px; display:none; z-index:3; }
+  body.nopanel aside { display:none; }
+  aside { width:420px; max-width:42vw; overflow:auto; border-left:1px solid var(--border); background:var(--surface); padding:12px 14px; }
+  aside h2 { font-size:16px; margin:4px 0 6px; } aside h3 { font-size:13px; margin:14px 0 6px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .meta { font-size:12px; color:var(--muted); }
+  a.ent { color:var(--accent); text-decoration:none; cursor:pointer; }
+  a.ent:hover { text-decoration:underline; }
+  .rel { margin:2px 0; font-size:13px; }
+  .badge { font-size:11px; border-radius:6px; padding:1px 6px; margin-right:4px; border:1px solid var(--border); background:var(--soft); }
+  .v-ok { background:#dcfce7; border-color:#86efac; } .v-a_verifier { background:#fef9c3; border-color:#fde047; } .v-infirme { background:#fee2e2; border-color:#fca5a5; } .v-nv { background:#e0e7ff; border-color:#a5b4fc; }
+  .item { border:1px solid var(--border); border-radius:10px; padding:6px 9px; margin:5px 0; cursor:pointer; }
+  .item:hover { border-color:var(--accent); }
+  blockquote { margin:6px 0; padding:6px 10px; border-left:3px solid var(--accent); background:var(--soft); white-space:pre-wrap; }
+  pre.bio { white-space:pre-wrap; font:inherit; background:var(--soft); padding:8px; border-radius:8px; margin:4px 0; }
+  code.cmd { display:block; background:#0f172a; color:#e2e8f0; padding:6px 8px; border-radius:6px; margin:4px 0; cursor:pointer; font-size:12px; word-break:break-all; }
+  #banner { display:none; background:#eef2ff; border-bottom:1px solid #c7d2fe; padding:6px 12px; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:6px 12px; border-radius:8px; display:none; z-index:9; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body class="nopanel">
+<div id="banner">Un nouveau build est disponible. <button id="reload" class="primary">Recharger</button></div>
+<header>
+  <h1>Atlas · Timeline</h1>
+  <nav><a href="../">Accueil</a><a href="../graph/">Graphe</a><a href="../stats/">Statistiques</a></nav>
+  <input id="q" placeholder="Texte…" size="14">
+  <select id="ftheme"><option value="">Thèmes</option><option value="ia">IA</option><option value="tech">Tech</option><option value="cyber">Cyber</option><option value="politique">Politique</option></select>
+  <select id="fkind"><option value="">Types</option><option value="anecdote">Anecdote</option><option value="echeance">Échéance</option><option value="bible">Jalon bible</option><option value="idee_humain">Idée humaine</option></select>
+  <select id="fverif" title="Verdict du fact-checker"><option value="">Tous verdicts</option><option value="ok">Vérifié</option><option value="infirme">Infirmé</option><option value="nv">Non vérifiable</option><option value="a_verifier">À vérifier</option><option value="untagged">Sans verdict</option></select>
+  <select id="fchap"><option value="">Chapitres</option><option value="yes">Intégré à un chapitre</option><option value="no">Non intégré</option></select>
+  <input id="fent" list="ents" placeholder="Entité…" size="13"><datalist id="ents"></datalist>
+  <select id="fsrc"><option value="">Chronologie historique</option></select>
+  <button id="breset">Réinitialiser</button>
+  <span class="pill" id="stats">Chargement…</span>
+</header>
+<div id="bar">
+  <button id="zin" title="Zoomer">+ Zoom</button><button id="zout" title="Dézoomer">- Zoom</button><button id="zfit">Tout voir</button><button id="bfull" title="Plein écran">⛶ Plein écran</button><button id="bpanel" title="Replier / déplier le panneau de droite">⟨ Panneau</button>
+  <span class="years" id="years"></span>
+  <button id="undated" style="display:none"></button>
+  <span id="legend"></span>
+</div>
+<main>
+  <div id="stage"><canvas id="cv"></canvas><div id="tip"></div></div>
+  <aside id="panel"><p class="empty">Molette : zoom · glisser : déplacer · clic sur un point : détail. Les barres grises indiquent la densité d'événements (cliquer pour zoomer).</p></aside>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const VERIF = { ok:"vérifié", a_verifier:"à vérifier", infirme:"infirmé", nv:"non vérifiable", untagged:"non tagué" };
+const KIND = { bible:"Jalons bible", anecdote:"Anecdotes", echeance:"Échéances", idee_humain:"Idées humaines" };
+const LANES = ["bible", "anecdote", "echeance", "idee_humain"];
+const THEME_COLORS = { ia:"#4f46e5", tech:"#0d9488", cyber:"#e11d48", politique:"#d97706" };
+const KIND_COLORS = { bible:"#0284c7", echeance:"#d97706", idee_humain:"#a21caf", anecdote:"#475569" };
+const DAY = 86400000, YEAR = 365.25 * DAY, MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const AXIS_H = 34, LABEL_W = 118, R = 5, ROW_GAP = 13;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : "#";
+let IDX, CHAPTERS = {}, buildId = "", events = [], undated = [], view = { t0: 0, t1: 1 }, drawn = [], hover = null, selectedId = null;
+let video = null; // {src, items, max}
+const years = new Map(), yearLoads = new Map(), sourceCache = new Map(), entLabel = new Map();
+const cv = $("cv"), ctx = cv.getContext("2d");
+
+function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => t.style.display = "none", 1400); }
+function copy(text) {
+  const fb = () => { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Copié"); };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast("Copié"), fb); else fb();
+}
+document.addEventListener("click", (e) => { const c = e.target.closest("code.cmd"); if (c) copy(c.textContent); });
+const cmd = (t) => `<code class="cmd" title="Cliquer pour copier">${esc(t)}</code>`;
+async function getJSON(p) { const r = await fetch(p, { cache: "no-cache" }); if (!r.ok) throw new Error(`${p} : HTTP ${r.status}`); return r.json(); }
+
+// ---------- dates ----------
+function toTime(d) {
+  if (!d) return null;
+  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(d); if (!m) return null;
+  const y = +m[1], mo = m[2] ? +m[2] - 1 : 6, da = m[3] ? +m[3] : (m[2] ? 15 : 1);
+  return Date.UTC(y, mo, da);
+}
+const precise = (d) => /^\d{4}-\d{2}-\d{2}/.test(d || "");
+function fmtTs(sec) { const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); }
+const tsToSec = (ts) => { const m = /^(\d{2}):(\d{2}):(\d{2})$/.exec(ts || ""); return m ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : null; };
+
+// ---------- data ----------
+function loadYear(y) {
+  if (!yearLoads.has(y)) yearLoads.set(y, getJSON(`../data/timeline/${encodeURIComponent(y)}.json`).then(d => { years.set(y, d); return d; }).catch(() => { years.set(y, []); return []; }));
+  return yearLoads.get(y);
+}
+function filters() {
+  return { q: $("q").value.trim().toLowerCase(), th: $("ftheme").value, k: $("fkind").value, v: $("fverif").value, ch: $("fchap").value, ent: $("fent").value.trim().toLowerCase() };
+}
+const isFiltering = (f) => Object.values(f).some(Boolean);
+function match(ev, f) {
+  if (f.th && !(ev.th || []).includes(f.th)) return false;
+  if (f.k && ev.k !== f.k) return false;
+  if (f.v && ev.v !== f.v) return false;
+  if (f.ch) { const used = !!(CHAPTERS[ev.id] || []).length; if ((f.ch === "yes") !== used) return false; }
+  if (f.ent && !(ev.e || []).some(s => (entLabel.get(s) || s).toLowerCase().includes(f.ent))) return false;
+  if (f.q && !(`${ev.t} ${ev.id}`.toLowerCase().includes(f.q))) return false;
+  return true;
+}
+const datedYears = () => IDX.years.filter(([y]) => y !== "undated");
+const yearRange = (y) => [Date.UTC(+y, 0, 1), Date.UTC(+y + 1, 0, 1)];
+
+async function ensureVisibleYears() {
+  const f = filters(), all = isFiltering(f);
+  const want = IDX.years.filter(([y]) => {
+    if (all) return true;
+    if (y === "undated") return false;
+    const [a, b] = yearRange(y); return b >= view.t0 && a <= view.t1;
+  }).map(([y]) => y).filter(y => !years.has(y));
+  if (want.length) { $("stats").textContent = `Chargement de ${want.length} année(s)…`; await Promise.all(want.map(loadYear)); }
+  rebuild();
+}
+function rebuild() {
+  const f = filters(), filt = isFiltering(f);
+  events = []; undated = [];
+  for (const lst of years.values()) for (const ev of lst) {
+    if (filt && !match(ev, f)) continue;
+    const t = toTime(ev.d);
+    if (t === null) undated.push(ev); else events.push({ ev, t, lane: LANES.indexOf(ev.k) < 0 ? 1 : LANES.indexOf(ev.k) });
+  }
+  events.sort((a, b) => a.t - b.t);
+  const total = IDX.years.reduce((a, [, n]) => a + n, 0);
+  $("stats").textContent = filt ? `${events.length + undated.length} événement(s) filtré(s) · ${total} au total` : `${total} événement(s) · ${[...years.keys()].length}/${IDX.years.length} année(s) chargée(s)`;
+  $("undated").style.display = undated.length ? "" : "none";
+  $("undated").textContent = `Sans date (${undated.length})`;
+  draw();
+}
+
+// ---------- geometry ----------
+function size() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w: r.width, h: r.height };
+}
+const xOf = (t, w) => LABEL_W + (t - view.t0) / (view.t1 - view.t0) * (w - LABEL_W - 16);
+const tOf = (x, w) => view.t0 + (x - LABEL_W) / (w - LABEL_W - 16) * (view.t1 - view.t0);
+
+function ticks(w) {
+  const span = view.t1 - view.t0, px = w - LABEL_W - 16, out = [];
+  if (video) {
+    const steps = [10, 30, 60, 120, 300, 600, 900, 1800]; const step = steps.find(s => px / (span / 1000 / s) > 70) || 3600;
+    for (let s = Math.ceil(view.t0 / 1000 / step) * step; s * 1000 <= view.t1; s += step) out.push({ t: s * 1000, label: fmtTs(s), major: s % (step * 5) === 0 });
+    return out;
+  }
+  const perYear = px / (span / YEAR);
+  const d0 = new Date(view.t0), y0 = d0.getUTCFullYear(), y1 = new Date(view.t1).getUTCFullYear();
+  if (perYear < 600) {
+    const step = [1, 2, 5, 10, 20, 50].find(s => perYear * s > 60) || 100;
+    for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) out.push({ t: Date.UTC(y, 0, 1), label: String(y), major: true });
+    if (perYear > 160) for (let y = y0; y <= y1; y++) for (const m of [3, 6, 9]) out.push({ t: Date.UTC(y, m, 1), label: MONTHS[m], major: false });
+  } else {
+    const perMonth = perYear / 12;
+    for (let y = y0; y <= y1; y++) for (let m = 0; m < 12; m++) {
+      const t = Date.UTC(y, m, 1); if (t < view.t0 - 40 * DAY || t > view.t1) continue;
+      out.push({ t, label: m === 0 ? `${MONTHS[m]} ${y}` : MONTHS[m], major: m === 0 });
+      if (perMonth > 420) for (const d of [8, 15, 22]) out.push({ t: Date.UTC(y, m, d), label: String(d), major: false });
+    }
+  }
+  return out;
+}
+
+// ---------- drawing ----------
+function shape(kind, x, y, r, fill, hollow) {
+  ctx.beginPath();
+  if (kind === "bible") { ctx.moveTo(x, y - r - 1); ctx.lineTo(x + r + 1, y); ctx.lineTo(x, y + r + 1); ctx.lineTo(x - r - 1, y); ctx.closePath(); }
+  else if (kind === "echeance") { ctx.moveTo(x, y - r - 1); ctx.lineTo(x + r + 1, y + r); ctx.lineTo(x - r - 1, y + r); ctx.closePath(); }
+  else if (kind === "idee_humain") { ctx.rect(x - r, y - r, 2 * r, 2 * r); }
+  else ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (hollow) { ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = fill; ctx.stroke(); }
+  else { ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+}
+const colorOf = (ev) => ev.k === "anecdote" ? (THEME_COLORS[(ev.th || [])[0]] || KIND_COLORS.anecdote) : KIND_COLORS[ev.k];
+
+function draw() {
+  const { w, h } = size();
+  ctx.clearRect(0, 0, w, h);
+  drawn = [];
+  const laneH = (h - AXIS_H - 8) / LANES.length;
+  // lanes
+  LANES.forEach((k, i) => {
+    const y = AXIS_H + i * laneH;
+    ctx.fillStyle = i % 2 ? "#f8fafc" : "#ffffff"; ctx.fillRect(0, y, w, laneH);
+    ctx.fillStyle = "#334155"; ctx.font = "600 12px system-ui"; ctx.textBaseline = "middle"; ctx.fillText(KIND[k], 10, y + 14);
+    shape(k, 16, y + 32, 5, k === "anecdote" ? THEME_COLORS.ia : KIND_COLORS[k], false);
+  });
+  // axis + grid
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, AXIS_H);
+  ctx.strokeStyle = "#cbd5e1"; ctx.beginPath(); ctx.moveTo(0, AXIS_H - .5); ctx.lineTo(w, AXIS_H - .5); ctx.stroke();
+  for (const tk of ticks(w)) {
+    const x = xOf(tk.t, w); if (x < LABEL_W || x > w) continue;
+    ctx.strokeStyle = tk.major ? "#e2e8f0" : "#f1f5f9"; ctx.beginPath(); ctx.moveTo(x + .5, AXIS_H); ctx.lineTo(x + .5, h); ctx.stroke();
+    ctx.fillStyle = tk.major ? "#0f172a" : "#94a3b8"; ctx.font = tk.major ? "600 12px system-ui" : "11px system-ui"; ctx.textBaseline = "middle"; ctx.fillText(tk.label, x + 3, AXIS_H / 2);
+  }
+  if (!video) {
+    const now = Date.now(), xn = xOf(now, w);
+    if (xn > LABEL_W && xn < w) { ctx.strokeStyle = "#ef4444"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(xn, AXIS_H); ctx.lineTo(xn, h); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = "#ef4444"; ctx.fillText("aujourd'hui", xn + 3, AXIS_H + 10); }
+  }
+  // unloaded years: density placeholder
+  if (!video) for (const [y, n] of datedYears()) {
+    if (years.has(y)) continue;
+    const [a, b] = yearRange(y), xa = Math.max(LABEL_W, xOf(a, w)), xb = Math.min(w, xOf(b, w)); if (xb <= xa) continue;
+    ctx.fillStyle = "rgba(148,163,184,.18)"; ctx.fillRect(xa, AXIS_H + 2, xb - xa, h - AXIS_H - 4);
+    ctx.fillStyle = "#94a3b8"; ctx.font = "11px system-ui"; ctx.fillText(`${y} · ${n} (chargement…)`, xa + 4, h - 12);
+  }
+  // events per lane
+  const src = video ? video.items : events;
+  const lo = view.t0 - (view.t1 - view.t0) * .02, hi = view.t1 + (view.t1 - view.t0) * .02;
+  const vis = src.filter(e => e.t >= lo && e.t <= hi);
+  const pxPerEvent = (w - LABEL_W) / Math.max(1, vis.length);
+  LANES.forEach((k, li) => {
+    const top = AXIS_H + li * laneH + 24, bottom = AXIS_H + (li + 1) * laneH - 8;
+    const rows = Math.max(1, Math.floor((bottom - top) / ROW_GAP) - 1);  // last slot reserved for "+N" bubbles
+    const laneEv = vis.filter(e => e.lane === li);
+    if (!laneEv.length) return;
+    if (laneEv.length > 2500 || (pxPerEvent < 1.5 && laneEv.length > 400)) {   // density mode
+      const bins = new Map(), bw = 6;
+      for (const e of laneEv) { const b = Math.floor(xOf(e.t, w) / bw); bins.set(b, (bins.get(b) || 0) + 1); }
+      const max = Math.max(...bins.values());
+      for (const [b, n] of bins) {
+        const bh = Math.max(2, (bottom - top) * n / max), x = b * bw;
+        ctx.fillStyle = KIND_COLORS[k] + "99"; ctx.fillRect(x, bottom - bh, bw - 1, bh);
+        drawn.push({ bin: true, x: x + bw / 2, y: bottom - bh / 2, r: bw, n, t: tOf(x + bw / 2, w) });
+      }
+      return;
+    }
+    const lastX = new Array(rows).fill(-Infinity);
+    for (const e of laneEv) {
+      const x = xOf(e.t, w); let row = lastX.findIndex(v => x - v >= 2 * R + 2);
+      if (row < 0) {  // overflow: count bubble on the last row
+        const prev = drawn[drawn.length - 1];
+        if (prev && prev.more && Math.abs(prev.x - x) < 14 && prev.lane === li) { prev.n++; prev.items.push(e); continue; }
+        drawn.push({ more: true, x, y: top + rows * ROW_GAP + R, r: 8, n: 1, lane: li, items: [e] }); continue;
+      }
+      lastX[row] = x;
+      const y = top + row * ROW_GAP + R;
+      const ev = e.ev;
+      shape(ev.k, x, y, R, colorOf(ev), !video && !precise(ev.d));
+      if (ev.id === selectedId) { ctx.lineWidth = 2; ctx.strokeStyle = "#0f172a"; ctx.beginPath(); ctx.arc(x, y, R + 4, 0, Math.PI * 2); ctx.stroke(); }
+      drawn.push({ x, y, r: R + 2, e, lane: li, row });
+    }
+  });
+  for (const d of drawn) if (d.more) {
+    ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(d.x, d.y, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.fillText(`+${d.n}`, d.x, d.y + .5); ctx.textAlign = "start";
+  }
+  // labels: only where the text fits before the next point of the same row (truncated if needed)
+  const pts = drawn.filter(d => d.e), labels = [];
+  if (pts.length && pts.length < 600) {
+    ctx.font = "11px system-ui"; ctx.fillStyle = "#334155"; ctx.textBaseline = "middle";
+    const rowsMap = new Map();
+    for (const d of pts) { const k = d.lane + ":" + d.row; (rowsMap.get(k) || rowsMap.set(k, []).get(k)).push(d); }
+    for (const list of rowsMap.values()) {
+      list.sort((a, b) => a.x - b.x);
+      list.forEach((d, i) => {
+        const next = i + 1 < list.length ? list[i + 1].x : w;
+        let avail = Math.min(next - d.x - 14, 280);
+        if (avail < 48) return;
+        const full = d.e.ev.t.replace(/^\[[^\]]+\]\s*/, "");
+        let label = full;
+        if (ctx.measureText(label).width > avail) {
+          let cut = full;
+          do { cut = cut.slice(0, Math.floor(cut.length * .85)); label = cut.replace(/\s+\S*$/, "") + "…"; }
+          while (cut.length > 4 && ctx.measureText(label).width > avail);
+          if (ctx.measureText(label).width > avail) return;
+        }
+        ctx.fillText(label, d.x + 8, d.y);
+        labels.push({ x0: d.x + 8, x1: d.x + 8 + ctx.measureText(label).width, y: d.y });
+      });
+    }
+  }
+  window.__tlGeom = { labels, points: pts.map(d => ({ x: d.x, y: d.y })) };
+  window.__tl = { mode: video ? "video" : "historique", visible: vis.length, points: pts.length, labels: labels.length, bins: drawn.filter(d => d.bin).length, more: drawn.filter(d => d.more).length };
+}
+
+// ---------- interaction ----------
+function hit(mx, my) {
+  let best = null, bd = Infinity;
+  for (const d of drawn) { const dd = Math.hypot(d.x - mx, d.y - my); if (dd <= d.r + 3 && dd < bd) { best = d; bd = dd; } }
+  return best;
+}
+function zoom(factor, cx) {
+  const { w } = size(); const t = tOf(cx ?? (LABEL_W + (w - LABEL_W) / 2), w);
+  const span = Math.min(Math.max((view.t1 - view.t0) * factor, video ? 20000 : 3 * DAY), video ? 6 * 3600000 : 120 * YEAR);
+  const r = (t - view.t0) / (view.t1 - view.t0);
+  view = { t0: t - r * span, t1: t - r * span + span };
+  ensureVisibleYears();
+}
+let drag = null;
+cv.addEventListener("wheel", (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(e.deltaY > 0 ? 1.25 : 0.8, e.clientX - r.left); }, { passive: false });
+cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, t0: view.t0, t1: view.t1, moved: false }; cv.setPointerCapture(e.pointerId); cv.classList.add("dragging"); });
+cv.addEventListener("pointermove", (e) => {
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  if (drag) {
+    const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+    const { w } = size(), dt = dx / (w - LABEL_W - 16) * (drag.t1 - drag.t0);
+    view = { t0: drag.t0 - dt, t1: drag.t1 - dt }; draw(); return;
+  }
+  const d = hit(mx, my), tip = $("tip");
+  if (!d) { tip.style.display = "none"; cv.style.cursor = "grab"; return; }
+  cv.style.cursor = "pointer";
+  tip.innerHTML = d.bin ? `${d.n} événement(s) — cliquer pour zoomer` : d.more ? `${d.n} autre(s) événement(s) ici — cliquer pour la liste`
+    : `<b>${esc(video ? "@" + (d.e.ev.ts || "?") : (d.e.ev.d || ""))}</b> ${esc(d.e.ev.t)}`;
+  tip.style.display = "block"; tip.style.left = Math.min(mx + 12, r.width - 370) + "px"; tip.style.top = (my + 12) + "px";
+});
+cv.addEventListener("pointerup", (e) => {
+  cv.classList.remove("dragging");
+  const moved = drag && drag.moved; drag = null;
+  if (moved) { ensureVisibleYears(); return; }
+  const r = cv.getBoundingClientRect(), d = hit(e.clientX - r.left, e.clientY - r.top);
+  if (!d) return;
+  if (d.bin) { zoom(0.15, d.x); return; }
+  if (d.more) { showList(d.items.map(x => x.ev), `${d.n} événement(s)`); return; }
+  showDetail(d.e.ev);
+});
+window.addEventListener("resize", draw);
+
+function fit() {
+  if (video) { view = { t0: -0.02 * video.max, t1: video.max * 1.02 + 1000 }; draw(); return; }
+  const ys = datedYears(); if (!ys.length) { view = { t0: Date.UTC(2020, 0, 1), t1: Date.UTC(2028, 0, 1) }; return ensureVisibleYears(); }
+  const a = yearRange(ys[0][0])[0], b = yearRange(ys[ys.length - 1][0])[1], pad = (b - a) * .03;
+  view = { t0: a - pad, t1: b + pad }; ensureVisibleYears();
+}
+
+// ---------- panel ----------
+function setPanel(open) {
+  document.body.classList.toggle("nopanel", !open);
+  $("bpanel").textContent = open ? "Panneau ⟩" : "⟨ Panneau";
+  draw();
+}
+function sourceShard(src) {
+  const key = src || "_sans_source";
+  if (!sourceCache.has(key)) sourceCache.set(key, getJSON(`../data/sources/${encodeURIComponent(key)}.json`).catch(() => []));
+  return sourceCache.get(key);
+}
+// Entities and named relations of an event; each entity opens the graph centred on it.
+function entitiesHTML(it) {
+  const ent = (name) => `<a class="ent badge" href="../graph/?e=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="Ouvrir dans le graphe">${esc(name)}</a>`;
+  const ents = it.e || [], rels = it.rel || [];
+  return `<h3>Entités (${ents.length})</h3>${ents.length ? ents.map(ent).join(" ") : '<p class="empty">Aucune entité.</p>'}
+    <h3>Relations (${rels.length})</h3>${rels.length
+      ? rels.map(([a, b, v]) => `<div class="rel">${ent(a)} → ${ent(b)} <span class="meta">(${esc(v)})</span></div>`).join("")
+      : '<p class="empty">Aucune relation nommée.</p>'}`;
+}
+function detailHTML(it) {
+  return `${it.q ? `<blockquote>${esc(it.q)}</blockquote>` : ""}
+    ${it.yt ? `<div><a href="${esc(safeUrl(it.yt))}" target="_blank" rel="noopener noreferrer">▶ YouTube @${esc(it.ts)}</a></div>` : ""}
+    ${it.r ? `<h3>Rectification factuelle</h3><pre class="bio">${esc(it.r)}</pre>` : ""}
+    ${it.n ? `<h3>Interprétation</h3><pre class="bio">${esc(it.n)}</pre>` : ""}
+    ${(it.u || []).length ? `<h3>Sources web</h3>${it.u.map(u => `<div><a href="${esc(safeUrl(u))}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></div>`).join("")}` : ""}`;
+}
+async function showDetail(ev) {
+  if (document.body.classList.contains("nopanel")) setPanel(true);
+  selectedId = ev.id; draw();
+  const p = $("panel");
+  if (ev.k === "bible") {
+    p.innerHTML = `<h2>${esc(ev.t)}</h2><div class="meta">${esc(ev.d || "date ?")} · ${esc(ev.path)}</div><pre class="bio">${esc(ev.n)}</pre>
+      ${(ev.deps || []).length ? `<h3>Tickets sources</h3>${ev.deps.map(d => cmd(`bd show ${d}`)).join("")}` : ""}`;
+    return;
+  }
+  p.innerHTML = '<p class="empty">Chargement…</p>';
+  let it = (await sourceShard(ev.src)).find(x => x.id === ev.id);
+  if (!it && ev.src) it = (await sourceShard("")).find(x => x.id === ev.id);
+  if (!it) { p.innerHTML = '<p class="empty">Détail introuvable.</p>'; return; }
+  p.innerHTML = `<h2>${esc(it.t)}</h2><div class="meta">${esc(it.id)} · ${esc(it.d || "date ?")} (${esc(it.p || "?")}) · ${esc(it.s)}</div>
+    <div>${(it.l || []).map(l => `<span class="badge">${esc(l)}</span>`).join("")}</div>
+    ${entitiesHTML(it)}
+    ${detailHTML(it)}
+    ${(it.c || []).length ? `<h3>Derniers commentaires</h3>${it.c.map(c => `<pre class="bio"><span class="meta">${esc(c.author)} · ${esc(c.created_at)}</span>\n${esc(c.text)}</pre>`).join("")}` : ""}
+    ${(CHAPTERS[ev.id] || []).length ? `<h3>Chapitres</h3>${esc(CHAPTERS[ev.id].join(", "))}` : ""}
+    <h3>Commandes</h3>${cmd(`bd show ${ev.id} && bd comments ${ev.id}`)}${cmd(`python3 scripts/timeline.py set-date ${ev.id} <AAAA-MM-JJ> --precision day`)}`;
+}
+function showList(list, title) {
+  if (document.body.classList.contains("nopanel")) setPanel(true);
+  const p = $("panel");
+  p.innerHTML = `<h2>${esc(title)}</h2>` + list.slice(0, 500).map((ev, i) => `<div class="item" data-i="${i}"><div class="meta"><b>${esc(video ? "@" + (ev.ts || "?") : (ev.d || "date ?"))}</b> <span class="badge v-${esc(ev.v)}">${esc(VERIF[ev.v] || ev.v || "")}</span></div><div>${esc(ev.t)}</div></div>`).join("");
+  p.querySelectorAll(".item").forEach(el => el.onclick = () => showDetail(list[+el.dataset.i]));
+}
+
+// ---------- video mode ----------
+async function setMode() {
+  const src = $("fsrc").value;
+  if (!src) { video = null; renderYears(); return fit(); }
+  $("stats").textContent = "Chargement de l'épisode…";
+  const items = (await sourceShard(src)).filter(x => x.k !== "verif").map(it => {
+    const s = tsToSec(it.ts); const ev = { id: it.id, t: it.t, d: it.d, k: it.k, ts: it.ts, v: (it.l || []).includes("verif=ok") ? "ok" : "a_verifier", src, th: (it.l || []).filter(l => l.startsWith("theme=")).map(l => l.slice(6)) };
+    return { ev, t: (s ?? 0) * 1000, lane: LANES.indexOf(it.k) < 0 ? 1 : LANES.indexOf(it.k) };
+  }).sort((a, b) => a.t - b.t);
+  video = { src, items, max: Math.max(60000, ...items.map(i => i.t)) };
+  const meta = IDX.sources.find(s => s.id === src);
+  $("stats").textContent = `${items.length} extrait(s) · ${meta ? meta.label : src}`;
+  $("years").innerHTML = ""; $("undated").style.display = "none";
+  showList(items.map(i => i.ev), "Extraits dans l'ordre de la vidéo");
+  fit();
+}
+function renderYears() {
+  $("years").innerHTML = datedYears().map(([y, n]) => `<button data-y="${esc(y)}">${esc(y)} (${n})</button>`).join("");
+  $("years").querySelectorAll("button").forEach(b => b.onclick = () => { const [a, c] = yearRange(b.dataset.y); const pad = (c - a) * .04; view = { t0: a - pad, t1: c + pad }; ensureVisibleYears(); });
+}
+
+async function init() {
+  [IDX, CHAPTERS] = await Promise.all([getJSON("../data/timeline.json"), getJSON("../data/chapters.json").catch(() => ({}))]);
+  buildId = IDX.build;
+  for (const [slug, [label]] of Object.entries(IDX.entities || {})) entLabel.set(slug, label);
+  $("ents").innerHTML = [...entLabel.values()].sort().slice(0, 5000).map(l => `<option value="${esc(l)}">`).join("");
+  $("fsrc").insertAdjacentHTML("beforeend", IDX.sources.map(s => `<option value="${esc(s.id)}">${esc([s.channel, s.pub, s.title].filter(Boolean).join(" · "))} (${s.n})</option>`).join(""));
+  $("legend").innerHTML = `● anecdote (couleur = thème : <span style="color:${THEME_COLORS.ia}">IA</span> <span style="color:${THEME_COLORS.tech}">tech</span> <span style="color:${THEME_COLORS.cyber}">cyber</span> <span style="color:${THEME_COLORS.politique}">politique</span>) · ◆ jalon bible · ▲ échéance · ■ idée humaine · contour seul = date imprécise`;
+  renderYears();
+  // first screen: the two most recent years, the rest loads when panned/zoomed into view
+  const ys = datedYears(), last = ys.slice(-2);
+  if (last.length) { const a = yearRange(last[0][0])[0], b = yearRange(last[last.length - 1][0])[1]; view = { t0: a - (b - a) * .03, t1: b + (b - a) * .03 }; }
+  await ensureVisibleYears();
+  $("bpanel").onclick = () => setPanel(document.body.classList.contains("nopanel"));
+  $("bfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  document.addEventListener("fullscreenchange", () => { $("bfull").textContent = document.fullscreenElement ? "⛶ Quitter le plein écran" : "⛶ Plein écran"; draw(); });
+  $("zin").onclick = () => zoom(0.6); $("zout").onclick = () => zoom(1.6); $("zfit").onclick = fit;
+  $("undated").onclick = () => showList(undated.map(x => x), `Événements sans date (${undated.length})`);
+  let tmr = 0; const later = () => { clearTimeout(tmr); tmr = setTimeout(() => video ? null : ensureVisibleYears(), 200); };
+  ["q", "fent"].forEach(id => $(id).addEventListener("input", later));
+  ["ftheme", "fkind", "fverif", "fchap"].forEach(id => $(id).addEventListener("change", () => video ? null : ensureVisibleYears()));
+  $("fsrc").addEventListener("change", setMode);
+  $("breset").onclick = () => { ["q", "fent", "ftheme", "fkind", "fverif", "fchap", "fsrc"].forEach(id => $(id).value = ""); setMode(); };
+  $("reload").onclick = () => location.reload();
+  setInterval(async () => { try { const v = await getJSON("../data/version.json"); if (v.build !== buildId) $("banner").style.display = "block"; } catch (_) {} }, 30000);
+  window.__atlasReady = true;
+}
+init().catch(err => { $("stats").textContent = "Erreur : " + err.message; console.error(err); });
+</script>
+</body>
+</html>

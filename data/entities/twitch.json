@@ -1,0 +1,1 @@
+{"id":"twitch","label":"Twitch","type":"entreprise","bible":null,"relations":[{"s":"amazon","t":"twitch","v":["détient"],"via":["registre"]}],"issues":[]}

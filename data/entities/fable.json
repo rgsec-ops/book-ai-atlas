@@ -1,0 +1,1 @@
+{"id":"fable","label":"Fable","type":"produit","bible":null,"relations":[{"s":"anthropic","t":"fable","v":["édite"],"via":["book_ai_creation-9pe.36"]},{"s":"fable","t":"astra","v":["concurrence"],"via":["book_ai_creation-9pe.36"]},{"s":"claude","t":"fable","v":["décline"],"via":["registre"]}],"issues":[]}

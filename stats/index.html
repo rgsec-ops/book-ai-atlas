@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · Statistiques</title>
+<style>
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#0f172a; background:#f8fafc; }
+  header { display:flex; gap:16px; align-items:center; padding:10px 16px; background:#fff; border-bottom:1px solid #e2e8f0; flex-wrap:wrap; }
+  header b { font-size:17px; } nav a { margin-right:12px; color:#4f46e5; text-decoration:none; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; }
+  .legend span { display:inline-flex; align-items:center; gap:5px; margin:0 12px 6px 0; cursor:pointer; user-select:none; }
+  .legend i { width:12px; height:12px; border-radius:3px; display:inline-block; } .legend .off { opacity:.35; }
+  .row { display:grid; grid-template-columns:320px 1fr 48px; gap:10px; align-items:center; margin:6px 0; }
+  .label { font-size:13px; } .label small { color:#64748b; display:block; }
+  .bar { display:flex; height:22px; border-radius:6px; overflow:hidden; background:#e2e8f0; }
+  .bar div { height:100%; color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap; }
+  .bar div:hover { filter:brightness(1.15); }
+  .n { text-align:right; font-variant-numeric:tabular-nums; color:#475569; }
+  h2 { font-size:15px; margin:24px 0 8px; } .meta { color:#64748b; font-size:12px; }
+  select { font:inherit; padding:3px 6px; }
+</style>
+</head>
+<body>
+<header>
+  <b>Atlas · Statistiques</b>
+  <nav><a href="../">Accueil</a><a href="../graph/">Graphe</a><a href="../timeline/">Timeline</a></nav>
+  <label>Barres : <select id="mode"><option value="abs">nombre d'entités</option><option value="pct">répartition en %</option></select></label>
+</header>
+<main>
+  <h2>Entités par type et par source</h2>
+  <p class="meta">Entités distinctes du graphe listées dans les tickets non infirmés de chaque source (médias exclus). Cliquer sur un type de la légende pour le masquer ; cliquer sur un segment ouvre le graphe filtré sur la source.</p>
+  <div class="legend" id="legend"></div>
+  <div id="rows">Chargement…</div>
+  <h2>Ensemble du corpus</h2>
+  <div id="total"></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const COLORS = { personne:"#0284c7", entreprise:"#7c3aed", institution:"#d97706", produit:"#0d9488", concept:"#111827", lieu:"#65a30d", "non enregistrée":"#94a3b8" };
+const LABELS = { personne:"Personne", entreprise:"Entreprise", institution:"État / Institution", produit:"Produit / Modèle IA", concept:"Concept / Loi", lieu:"Lieu", "non enregistrée":"Hors registre" };
+let DATA, hidden = new Set();
+const srcLabel = (s) => [s.channel, s.pub ? s.pub.slice(5, 7) + "/" + s.pub.slice(0, 4) : "", s.title].filter(Boolean).join(" - ");
+
+function bar(counts, max, pct, link) {
+  const types = DATA.types.filter(t => !hidden.has(t) && counts[t]);
+  const sum = types.reduce((a, t) => a + counts[t], 0);
+  const scale = pct ? 100 / (sum || 1) : 100 / (max || 1);
+  return { sum, html: `<div class="bar">${types.map(t => `<div title="${esc(LABELS[t])} : ${counts[t]}" style="width:${counts[t] * scale}%;background:${COLORS[t]}" ${link ? `onclick="location.href='${link}'"` : ""}>${counts[t] * scale > 4 ? counts[t] : ""}</div>`).join("")}</div>` };
+}
+function render() {
+  const pct = $("mode").value === "pct";
+  $("legend").innerHTML = DATA.types.map(t => `<span data-t="${esc(t)}" class="${hidden.has(t) ? "off" : ""}"><i style="background:${COLORS[t]}"></i>${esc(LABELS[t])}</span>`).join("");
+  $("legend").querySelectorAll("span").forEach(el => el.onclick = () => { hidden.has(el.dataset.t) ? hidden.delete(el.dataset.t) : hidden.add(el.dataset.t); render(); });
+  const visibleSum = (c) => DATA.types.filter(t => !hidden.has(t)).reduce((a, t) => a + (c[t] || 0), 0);
+  const max = Math.max(1, ...DATA.sources.map(s => visibleSum(s.counts)));
+  $("rows").innerHTML = DATA.sources.map(s => {
+    const b = bar(s.counts, max, pct, `../graph/?src=${encodeURIComponent(s.id)}`);
+    return `<div class="row"><div class="label">${esc(s.title)}<small>${esc(srcLabel({ ...s, title: "" }))}</small></div>${b.html}<div class="n">${b.sum}</div></div>`;
+  }).join("") || '<p class="meta">Aucune source.</p>';
+  const t = bar(DATA.total, visibleSum(DATA.total), pct, "");
+  $("total").innerHTML = `<div class="row"><div class="label">Toutes sources<small>entités distinctes</small></div>${t.html}<div class="n">${t.sum}</div></div>` +
+    `<p class="meta">${DATA.types.filter(x => DATA.total[x]).map(x => `${esc(LABELS[x])} : ${DATA.total[x]}`).join(" · ")}</p>`;
+}
+fetch("../data/stats.json", { cache: "no-cache" }).then(r => r.json()).then(d => { DATA = d; $("mode").onchange = render; render(); })
+  .catch(err => { $("rows").textContent = "Erreur : " + err.message + " (lancer python3 scripts/atlas.py build)"; });
+</script>
+</body>
+</html>

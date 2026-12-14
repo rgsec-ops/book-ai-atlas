@@ -1,0 +1,1 @@
+{"id":"ramp","label":"Ramp","type":"entreprise","bible":null,"relations":[{"s":"ramp","t":"anthropic","v":["mesure"],"via":["book_ai_creation-9pe.5"]},{"s":"ramp","t":"openai","v":["mesure"],"via":["book_ai_creation-9pe.5"]}],"issues":[]}

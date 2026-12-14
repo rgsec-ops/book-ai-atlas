@@ -1,0 +1,1 @@
+{"id":"google-brain","label":"Google Brain","type":"entreprise","bible":null,"relations":[{"s":"google","t":"google-brain","v":["détient"],"via":["registre"]}],"issues":[]}
