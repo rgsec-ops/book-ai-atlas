@@ -38,6 +38,10 @@
   #banner { display:none; background:#eef2ff; border-bottom:1px solid #c7d2fe; padding:6px 12px; }
   #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:6px 12px; border-radius:8px; display:none; z-index:9; }
   .empty { color:var(--muted); }
+  .phead { position:sticky; top:-12px; display:flex; justify-content:flex-end; gap:6px; margin:-12px -14px 0; padding:6px 8px 2px; background:var(--surface); z-index:2; }
+  .phead button { padding:1px 8px; }
+  .acts { margin:10px 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  button.danger { background:#dc2626; color:#fff; border-color:#dc2626; }
 </style>
 </head>
 <body class="nopanel">
@@ -63,7 +67,7 @@
 </div>
 <main>
   <div id="stage"><canvas id="cv"></canvas><div id="tip"></div></div>
-  <aside id="panel"><p class="empty">Molette : zoom · glisser : déplacer · clic sur un point : détail. Les barres grises indiquent la densité d'événements (cliquer pour zoomer).</p></aside>
+  <aside><div class="phead"><button id="pclose" title="Fermer le panneau">✕</button></div><div id="panel"><p class="empty">Molette : zoom · glisser : déplacer · clic sur un point : détail · clic ailleurs sur la frise : liste des événements visibles. Les barres grises indiquent la densité d'événements (cliquer pour zoomer).</p></div></aside>
 </main>
 <div id="toast"></div>
 <script>
@@ -80,6 +84,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : "#";
 let IDX, CHAPTERS = {}, buildId = "", events = [], undated = [], view = { t0: 0, t1: 1 }, drawn = [], hover = null, selectedId = null;
 let video = null; // {src, items, max}
+let panelMode = "";   // view | list | detail | entity | sim : what the right panel shows
+let curEnt = null, curCard = null, gdata = null;
+const labelSlug = new Map();
 const years = new Map(), yearLoads = new Map(), sourceCache = new Map(), entLabel = new Map();
 const cv = $("cv"), ctx = cv.getContext("2d");
 
@@ -148,6 +155,7 @@ function rebuild() {
   $("undated").style.display = undated.length ? "" : "none";
   $("undated").textContent = `Sans date (${undated.length})`;
   draw();
+  if (panelMode === "view") showViewList();
 }
 
 // ---------- geometry ----------
@@ -334,7 +342,10 @@ cv.addEventListener("pointerup", (e) => {
   const moved = drag && drag.moved; drag = null;
   if (moved) { ensureVisibleYears(); return; }
   const r = cv.getBoundingClientRect(), d = hit(e.clientX - r.left, e.clientY - r.top);
-  if (!d) return;
+  if (!d) {  // empty spot: back to the list of events in view
+    if (!document.body.classList.contains("nopanel") || selectedId) { selectedId = null; curEnt = null; showViewList(); draw(); }
+    return;
+  }
   if (d.bin) { zoom(0.15, d.x); return; }
   if (d.more) { showList(d.items.map(x => x.ev), `${d.n} événement(s)`); return; }
   showDetail(d.e.ev);
@@ -361,7 +372,7 @@ function sourceShard(src) {
 }
 // Entities and named relations of an event; each entity opens the graph centred on it.
 function entitiesHTML(it) {
-  const ent = (name) => `<a class="ent badge" href="../graph/?e=${encodeURIComponent(name)}" target="_blank" rel="noopener" title="Ouvrir dans le graphe">${esc(name)}</a>`;
+  const ent = (name) => `<a class="ent badge" data-ent="${esc(name)}" title="Ouvrir la fiche de l'entité">${esc(name)}</a>`;
   const ents = it.e || [], rels = it.rel || [];
   return `<h3>Entités (${ents.length})</h3>${ents.length ? ents.map(ent).join(" ") : '<p class="empty">Aucune entité.</p>'}
     <h3>Relations (${rels.length})</h3>${rels.length
@@ -377,7 +388,7 @@ function detailHTML(it) {
 }
 async function showDetail(ev) {
   if (document.body.classList.contains("nopanel")) setPanel(true);
-  selectedId = ev.id; draw();
+  selectedId = ev.id; panelMode = "detail"; draw();
   const p = $("panel");
   if (ev.k === "bible") {
     p.innerHTML = `<h2>${esc(ev.t)}</h2><div class="meta">${esc(ev.d || "date ?")} · ${esc(ev.path)}</div><pre class="bio">${esc(ev.n)}</pre>
@@ -396,11 +407,89 @@ async function showDetail(ev) {
     ${(CHAPTERS[ev.id] || []).length ? `<h3>Chapitres</h3>${esc(CHAPTERS[ev.id].join(", "))}` : ""}
     <h3>Commandes</h3>${cmd(`bd show ${ev.id} && bd comments ${ev.id}`)}${cmd(`python3 scripts/timeline.py set-date ${ev.id} <AAAA-MM-JJ> --precision day`)}`;
 }
-function showList(list, title) {
+function showList(list, title, mode = "list") {
   if (document.body.classList.contains("nopanel")) setPanel(true);
+  panelMode = mode;
   const p = $("panel");
   p.innerHTML = `<h2>${esc(title)}</h2>` + list.slice(0, 500).map((ev, i) => `<div class="item" data-i="${i}"><div class="meta"><b>${esc(video ? "@" + (ev.ts || "?") : (ev.d || "date ?"))}</b> <span class="badge v-${esc(ev.v)}">${esc(VERIF[ev.v] || ev.v || "")}</span></div><div>${esc(ev.t)}</div></div>`).join("");
   p.querySelectorAll(".item").forEach(el => el.onclick = () => showDetail(list[+el.dataset.i]));
+}
+
+function showViewList() {
+  if (video) return showList(video.items.map(i => i.ev), "Extraits dans l'ordre de la vidéo", "view");
+  const vis = events.filter(e => e.t >= view.t0 && e.t <= view.t1).map(e => e.ev);
+  showList(vis, `${vis.length} événement(s) dans la vue${vis.length > 500 ? " (500 premiers)" : ""}`, "view");
+}
+
+// ---------- entity panel (filters apply to its anecdotes) + deletion simulation ----------
+const slugify = (n) => String(n).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+function slugOf(n) {
+  if (entLabel.has(n)) return n;
+  const s = labelSlug.get(String(n).toLowerCase()) || slugify(n);
+  return entLabel.has(s) ? s : null;
+}
+async function showEntity(name) {
+  const slug = slugOf(name);
+  if (!slug) { toast("Entité absente de l'atlas (non affichée dans le graphe)"); return; }
+  if (document.body.classList.contains("nopanel")) setPanel(true);
+  curEnt = slug; selectedId = null; panelMode = "entity"; draw();
+  $("panel").innerHTML = '<p class="empty">Chargement…</p>';
+  let card; try { card = await getJSON(`../data/entities/${encodeURIComponent(slug)}.json`); } catch (_) { $("panel").innerHTML = '<p class="empty">Fiche introuvable.</p>'; return; }
+  if (curEnt !== slug) return;
+  curCard = card; renderEntityCard(card);
+}
+function renderEntityCard(card) {
+  panelMode = "entity";
+  const f = filters(), filt = isFiltering(f), all = card.issues || [], list = filt ? all.filter(i => match(i, f)) : all;
+  const rels = (card.relations || []).map(r => {
+    const o = r.s === card.id ? r.t : r.s;
+    return `<div class="rel">${r.s === card.id ? "→" : "←"} <a class="ent" data-ent="${esc(o)}">${esc(entLabel.get(o) || o)}</a> <span class="meta">(${esc((r.v || []).join(", "))})</span></div>`;
+  }).join("");
+  const p = $("panel");
+  p.innerHTML = `<h2>${esc(card.label)}</h2><span class="badge">${esc(card.type)}</span>
+    <div class="acts"><a class="badge" href="../graph/?e=${encodeURIComponent(card.label)}" target="_blank" rel="noopener">Ouvrir dans le graphe ↗</a>
+      <button id="entList">← Événements de la vue</button><button id="entDel" title="Voir les impacts d'une suppression ou d'une fusion, puis confirmer ou annuler">Supprimer…</button></div>
+    <h3>Fiche identité (bible/)</h3>${card.bible ? `<pre class="bio">${esc(card.bible.summary)}</pre><div class="meta">${esc(card.bible.path)}</div>` : '<p class="empty">Pas encore de fiche.</p>'}
+    <h3>Relations (${(card.relations || []).length})</h3>${rels || '<p class="empty">Aucune relation nommée.</p>'}
+    <h3>Anecdotes (${list.length}${filt ? ` / ${all.length} — filtres actifs` : ""})</h3>` +
+    (list.length ? list.slice(0, 500).map((ev, i) => `<div class="item" data-i="${i}"><div class="meta"><b>${esc(ev.d || "date ?")}</b> <span class="badge v-${esc(ev.v)}">${esc(VERIF[ev.v] || ev.v || "")}</span></div><div>${esc(ev.t)}</div></div>`).join("")
+      : `<p class="empty">${filt ? "Aucune anecdote ne correspond aux filtres." : "Aucune."}</p>`);
+  p.querySelectorAll(".item").forEach(el => el.onclick = () => showDetail(list[+el.dataset.i]));
+  $("entList").onclick = () => { curEnt = null; showViewList(); };
+  $("entDel").onclick = () => simulateRemoval(card);
+}
+async function simulateRemoval(card) {
+  panelMode = "sim";
+  if (!gdata) gdata = await getJSON("../data/graph.json").catch(() => null);
+  const id = card.id, rels = card.relations || [], issues = card.issues || [];
+  // neighbours whose only named relation is with this entity: they would become orphans (gate entite-orpheline)
+  const nb = new Map();
+  for (const ed of (gdata ? gdata.edges : [])) if (ed.k === "rel") {
+    (nb.get(ed.s) || nb.set(ed.s, new Set()).get(ed.s)).add(ed.t);
+    (nb.get(ed.t) || nb.set(ed.t, new Set()).get(ed.t)).add(ed.s);
+  }
+  const others = [...new Set(rels.map(r => r.s === id ? r.t : r.s))];
+  const isolated = gdata ? others.filter(o => [...(nb.get(o) || [])].every(x => x === id)) : [];
+  const children = rels.filter(r => r.s === id && (r.via || []).includes("registre")).map(r => entLabel.get(r.t) || r.t);
+  const cmdFor = (merge, apply) => `python3 scripts/entity_remove.py "${card.label}"${merge ? ` --merge-into ${merge}` : ""}${apply ? " --apply" : ""}`;
+  $("panel").innerHTML = `<h2>Supprimer ${esc(card.label)} ?</h2>
+    <p class="meta">Impacts calculés sur la vue ; rien n'est modifié tant que la commande n'est pas lancée dans le dépôt (l'atlas est en lecture seule).</p>
+    <div class="bio"><ul>
+      <li><strong>${issues.length}</strong> ticket(s) le mentionnent : retiré de leur ligne « Entités » (ou remplacé par la cible d'une fusion).</li>
+      <li><strong>${rels.length}</strong> relation(s) disparaissent.</li>
+      <li><strong>${isolated.length}</strong> entité(s) deviendraient isolées${isolated.length ? " : " + isolated.map(o => esc(entLabel.get(o) || o)).join(", ") : ""}.</li>
+      ${children.length ? `<li>Filiation : ${children.length} enfant(s) perdent leur rattachement (${children.map(esc).join(", ")}), sauf fusion.</li>` : ""}
+      <li>Fiche bible : ${card.bible ? `<code>${esc(card.bible.path)}</code> supprimée, liens vers elle convertis en texte` : "aucune"}.</li>
+    </ul></div>
+    <h3>Fusionner plutôt dans… (optionnel)</h3><input id="simMerge" list="ents" placeholder="Entité cible (doublon, alias)" style="width:100%">
+    <h3>Tickets concernés</h3>${issues.slice(0, 50).map(i => `<div class="item" style="cursor:default"><div>${esc(i.t)}</div><div class="meta">${esc(i.id)}</div></div>`).join("") || '<p class="empty">Aucun.</p>'}
+    <div class="acts"><button id="simOk" class="danger">Confirmer</button><button id="simCancel">Annuler</button></div><div id="simCmd"></div>`;
+  const target = () => { const s = slugOf($("simMerge").value.trim()); return s && s !== id ? s : ""; };
+  $("simCancel").onclick = () => renderEntityCard(card);
+  $("simOk").onclick = () => {
+    const m = target(), apply = cmdFor(m, true); copy(apply);
+    $("simCmd").innerHTML = `<p>Commande copiée — à lancer à la racine du dépôt (sans <code>--apply</code> : simulation détaillée côté Beads), puis recharger la vue :</p>${cmd(cmdFor(m, false))}${cmd(apply)}`;
+  };
 }
 
 // ---------- video mode ----------
@@ -427,7 +516,7 @@ function renderYears() {
 async function init() {
   [IDX, CHAPTERS] = await Promise.all([getJSON("../data/timeline.json"), getJSON("../data/chapters.json").catch(() => ({}))]);
   buildId = IDX.build;
-  for (const [slug, [label]] of Object.entries(IDX.entities || {})) entLabel.set(slug, label);
+  for (const [slug, [label]] of Object.entries(IDX.entities || {})) { entLabel.set(slug, label); labelSlug.set(label.toLowerCase(), slug); }
   $("ents").innerHTML = [...entLabel.values()].sort().slice(0, 5000).map(l => `<option value="${esc(l)}">`).join("");
   $("fsrc").insertAdjacentHTML("beforeend", IDX.sources.map(s => `<option value="${esc(s.id)}">${esc([s.channel, s.pub, s.title].filter(Boolean).join(" · "))} (${s.n})</option>`).join(""));
   $("legend").innerHTML = `● anecdote (couleur = thème : <span style="color:${THEME_COLORS.ia}">IA</span> <span style="color:${THEME_COLORS.tech}">tech</span> <span style="color:${THEME_COLORS.cyber}">cyber</span> <span style="color:${THEME_COLORS.politique}">politique</span>) · ◆ jalon bible · ▲ échéance · ■ idée humaine · contour seul = date imprécise`;
@@ -437,13 +526,16 @@ async function init() {
   if (last.length) { const a = yearRange(last[0][0])[0], b = yearRange(last[last.length - 1][0])[1]; view = { t0: a - (b - a) * .03, t1: b + (b - a) * .03 }; }
   await ensureVisibleYears();
   $("bpanel").onclick = () => setPanel(document.body.classList.contains("nopanel"));
+  $("pclose").onclick = () => setPanel(false);
+  $("panel").addEventListener("click", (e) => { const a = e.target.closest("a.ent[data-ent]"); if (a) { e.preventDefault(); showEntity(a.dataset.ent); } });
   $("bfull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   document.addEventListener("fullscreenchange", () => { $("bfull").textContent = document.fullscreenElement ? "⛶ Quitter le plein écran" : "⛶ Plein écran"; draw(); });
   $("zin").onclick = () => zoom(0.6); $("zout").onclick = () => zoom(1.6); $("zfit").onclick = fit;
   $("undated").onclick = () => showList(undated.map(x => x), `Événements sans date (${undated.length})`);
-  let tmr = 0; const later = () => { clearTimeout(tmr); tmr = setTimeout(() => video ? null : ensureVisibleYears(), 200); };
+  const onFilter = () => { if (panelMode === "entity" && curCard) renderEntityCard(curCard); if (!video) ensureVisibleYears(); };
+  let tmr = 0; const later = () => { clearTimeout(tmr); tmr = setTimeout(onFilter, 200); };
   ["q", "fent"].forEach(id => $(id).addEventListener("input", later));
-  ["ftheme", "fkind", "fverif", "fchap"].forEach(id => $(id).addEventListener("change", () => video ? null : ensureVisibleYears()));
+  ["ftheme", "fkind", "fverif", "fchap"].forEach(id => $(id).addEventListener("change", onFilter));
   $("fsrc").addEventListener("change", setMode);
   $("breset").onclick = () => { ["q", "fent", "ftheme", "fkind", "fverif", "fchap", "fsrc"].forEach(id => $(id).value = ""); setMode(); };
   $("reload").onclick = () => location.reload();
